@@ -2,7 +2,7 @@
 
 A civic waste-management **demo web app** for Bijnor, UP — pickup scheduling, a bin map, a Hindi/English waste-segregation guide with quiz, complaint reporting, and gamification points/levels.
 
-> **Honest demo status:** This is a portfolio/demo project built from scratch (the repository was previously empty). Bin locations are **sample data** around Bijnor, pickups and complaints are saved only in the visitor's browser (`localStorage`), and the serverless API endpoints **validate and echo** submissions — they store nothing and are **not connected to any municipality** or real collection service. No live deployment URL is claimed here yet; add one after deploying (steps below).
+> **Honest demo status:** This is a portfolio/demo project built from scratch (the repository was previously empty). Bin locations are **sample data** around Bijnor, pickups and complaints are saved only in the visitor's browser (`localStorage`), and the serverless API endpoints **validate and echo** submissions — they store nothing and are **not connected to any municipality** or real collection service. **Live demo:** 🟢 [waste-management-system-nine.vercel.app](https://waste-management-system-nine.vercel.app).
 
 ## Features
 
