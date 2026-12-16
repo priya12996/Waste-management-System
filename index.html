@@ -47,9 +47,9 @@
     <h2>🚛 Schedule a Pickup</h2>
     <p class="muted">Earn <strong>+20 points</strong> per scheduled pickup. Saved locally; the form also POSTs to <code>/api/pickup</code> for server-side validation when deployed (graceful offline fallback).</p>
     <form id="pickup-form" novalidate>
-      <label>Your name *<input name="name" required autocomplete="name" placeholder="e.g. Priya Bharti"></label>
+      <label>Your name *<input name="name" required maxlength="80" autocomplete="name" placeholder="e.g. Priya Bharti"></label>
       <label>Phone (10-digit mobile) *<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="9876543210"></label>
-      <label>Pickup address *<input name="address" required autocomplete="street-address" placeholder="House no., street, area, Bijnor"></label>
+      <label>Pickup address *<input name="address" required maxlength="300" autocomplete="street-address" placeholder="House no., street, area, Bijnor"></label>
       <label>Waste type *
         <select name="wasteType" required>
           <option value="">— select —</option>
@@ -127,8 +127,8 @@
           <option value="other">Other</option>
         </select>
       </label>
-      <label>Location *<input name="location" required placeholder="Street / landmark, Bijnor"></label>
-      <label>Description *<textarea name="description" required rows="3" minlength="10" placeholder="What is the problem? (at least 10 characters)"></textarea></label>
+      <label>Location *<input name="location" required maxlength="200" placeholder="Street / landmark, Bijnor"></label>
+      <label>Description *<textarea name="description" required rows="3" minlength="10" maxlength="1000" placeholder="What is the problem? (at least 10 characters)"></textarea></label>
       <button type="submit">Submit report</button>
       <p class="form-msg" id="complaint-msg" role="status"></p>
     </form>

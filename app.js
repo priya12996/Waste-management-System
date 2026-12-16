@@ -134,11 +134,15 @@ function renderLevels() {
 /* ---------- API post with graceful offline fallback ---------- */
 function postJSON(url, payload) {
   if (!window.fetch) return Promise.reject(new Error("fetch unavailable"));
+  var controller = window.AbortController ? new AbortController() : null;
+  var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
   return fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  }).then(function (res) {
+    body: JSON.stringify(payload),
+    signal: controller ? controller.signal : undefined
+  }).then(function (res) { if (timer) clearTimeout(timer); return res; },
+          function (err) { if (timer) clearTimeout(timer); throw err; }).then(function (res) {
     return res.json().catch(function () { return {}; }).then(function (body) {
       if (!res.ok) {
         var err = new Error((body && body.errors && body.errors.join("; ")) || ("Server returned " + res.status));
@@ -165,6 +169,8 @@ function renderPickups() {
 function validatePickupClient(d) {
   var errors = [];
   if (!d.name || d.name.trim().length < 2) errors.push("Please enter your name.");
+  if (d.name && d.name.length > 80) errors.push("Name must be at most 80 characters.");
+  if (d.address && d.address.length > 300) errors.push("Address must be at most 300 characters.");
   if (!/^(\+91)?[6-9]\d{9}$/.test((d.phone || "").replace(/[\s-]/g, ""))) errors.push("Enter a valid 10-digit Indian mobile number.");
   if (!d.address || d.address.trim().length < 8) errors.push("Please enter a fuller pickup address.");
   if (["wet", "dry", "hazardous", "e-waste", "bulk"].indexOf(d.wasteType) === -1) errors.push("Select a waste type.");
@@ -193,7 +199,9 @@ function onPickupSubmit(ev) {
     id: "PKP-" + Date.now().toString(36).toUpperCase(),
     createdAt: new Date().toISOString(), serverValidated: false
   });
-  msg.className = "form-msg"; msg.textContent = "Saving…";
+  msg.className = "form-msg"; msg.textContent = "Saving… (validating with server)";
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = true;
 
   postJSON("/api/pickup", d).then(function (body) {
     record.serverValidated = true;
@@ -204,11 +212,12 @@ function onPickupSubmit(ev) {
     if (err && err.serverErrors) {
       msg.className = "form-msg err";
       msg.textContent = "Server validation: " + err.serverErrors.join(" ");
+      if (btn) btn.disabled = false;
       return;
     }
     finishPickup(record, form, msg,
       "✅ Pickup saved locally (demo/offline mode — API not reachable). +20 points!");
-  });
+  }).then(function () { if (btn) btn.disabled = false; });
 }
 function finishPickup(record, form, msg, text) {
   var list = load(KEYS.pickups, []); list.push(record); save(KEYS.pickups, list);
@@ -238,14 +247,19 @@ function onComplaintSubmit(ev) {
   var errors = [];
   if (["overflowing-bin", "missed-pickup", "illegal-dumping", "littering", "other"].indexOf(d.category) === -1) errors.push("Select a category.");
   if (d.location.length < 4) errors.push("Enter the location.");
+  if (d.location.length > 200) errors.push("Location must be at most 200 characters.");
+  if (d.name && d.name.length > 80) errors.push("Name must be at most 80 characters.");
   if (d.description.length < 10) errors.push("Description must be at least 10 characters.");
+  if (d.description.length > 1000) errors.push("Description must be at most 1000 characters.");
   if (errors.length) { msg.className = "form-msg err"; msg.textContent = errors.join(" "); return; }
 
   var record = Object.assign({}, d, {
     id: "CMP-" + Date.now().toString(36).toUpperCase(),
     createdAt: new Date().toISOString(), serverValidated: false
   });
-  msg.className = "form-msg"; msg.textContent = "Submitting…";
+  msg.className = "form-msg"; msg.textContent = "Submitting… (validating with server)";
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = true;
   postJSON("/api/complaint", d).then(function (body) {
     record.serverValidated = true;
     if (body && body.id) record.id = body.id;
@@ -255,11 +269,12 @@ function onComplaintSubmit(ev) {
     if (err && err.serverErrors) {
       msg.className = "form-msg err";
       msg.textContent = "Server validation: " + err.serverErrors.join(" ");
+      if (btn) btn.disabled = false;
       return;
     }
     finishComplaint(record, form, msg,
       "✅ Report saved locally (demo/offline mode — API not reachable). +10 points!");
-  });
+  }).then(function () { if (btn) btn.disabled = false; });
 }
 function finishComplaint(record, form, msg, text) {
   var list = load(KEYS.complaints, []); list.push(record); save(KEYS.complaints, list);

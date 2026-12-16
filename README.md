@@ -77,3 +77,7 @@ Body: `{ name?, category, location, description }`
 ## Author
 
 Priya Bharti — B.Tech CSE (2027), Bijnor, UP.
+
+## Validation API notes
+
+`POST /api/pickup` and `POST /api/complaint` validate required fields, Indian mobile format, calendar dates (pickup: today to +90 days), enums and length limits, returning 400/405/429 JSON errors and a 201 demo echo (`demo:true, stored:false` — nothing is stored server-side). A best-effort in-memory per-IP rate limit (20/min on a warm instance) blunts bursts; a real deployment needs a store-backed limiter.
