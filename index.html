@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Waste Management System — Bijnor (Demo)</title>
+<meta name="description" content="Civic waste app demo: pickup scheduling, bin map, segregation guide (Hindi/English), complaints and gamification. Sample data only.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="hero">
+  <h1>♻️ Waste Management System</h1>
+  <p class="tagline">Cleaner Bijnor, one pickup at a time · <span lang="hi">स्वच्छ बिजनौर, हर पिकअप के साथ</span></p>
+  <p class="demo-banner"><strong>Demo app:</strong> bin locations are sample data around Bijnor, UP. Pickups &amp; complaints are saved in your browser (localStorage) and echoed by a validation API — no municipal system is connected and nothing is stored on a server.</p>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <a href="#dashboard">Dashboard</a>
+  <a href="#pickup">Schedule Pickup</a>
+  <a href="#bins">Bin Map</a>
+  <a href="#guide">Segregation Guide</a>
+  <a href="#complaint">Complaint</a>
+  <a href="#rewards">Rewards</a>
+</nav>
+
+<main>
+  <!-- Dashboard -->
+  <section id="dashboard" class="card">
+    <h2>📊 Dashboard <span class="muted">(from your local data)</span></h2>
+    <div class="stats">
+      <div class="stat"><span class="num" id="stat-pickups">0</span><span class="lbl">Pickups scheduled</span></div>
+      <div class="stat"><span class="num" id="stat-complaints">0</span><span class="lbl">Complaints filed</span></div>
+      <div class="stat"><span class="num" id="stat-points">0</span><span class="lbl">Reward points</span></div>
+      <div class="stat"><span class="num" id="stat-level">—</span><span class="lbl">Your level</span></div>
+      <div class="stat"><span class="num" id="stat-bins-alert">0</span><span class="lbl">Sample bins needing pickup</span></div>
+      <div class="stat"><span class="num" id="stat-quiz">—</span><span class="lbl">Best quiz score</span></div>
+    </div>
+    <div class="progress-wrap" aria-label="Progress to next level">
+      <div class="progress-bar"><div id="level-progress"></div></div>
+      <p class="muted" id="level-next"></p>
+    </div>
+  </section>
+
+  <!-- Pickup -->
+  <section id="pickup" class="card">
+    <h2>🚛 Schedule a Pickup</h2>
+    <p class="muted">Earn <strong>+20 points</strong> per scheduled pickup. Saved locally; the form also POSTs to <code>/api/pickup</code> for server-side validation when deployed (graceful offline fallback).</p>
+    <form id="pickup-form" novalidate>
+      <label>Your name *<input name="name" required autocomplete="name" placeholder="e.g. Priya Bharti"></label>
+      <label>Phone (10-digit mobile) *<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="9876543210"></label>
+      <label>Pickup address *<input name="address" required autocomplete="street-address" placeholder="House no., street, area, Bijnor"></label>
+      <label>Waste type *
+        <select name="wasteType" required>
+          <option value="">— select —</option>
+          <option value="wet">Wet / organic (गीला कचरा)</option>
+          <option value="dry">Dry / recyclable (सूखा कचरा)</option>
+          <option value="hazardous">Hazardous (हानिकारक)</option>
+          <option value="e-waste">E-waste (ई-कचरा)</option>
+          <option value="bulk">Bulk / furniture</option>
+        </select>
+      </label>
+      <label>Preferred date *<input name="date" type="date" required></label>
+      <label>Time slot *
+        <select name="timeSlot" required>
+          <option value="">— select —</option>
+          <option value="07:00-09:00">7–9 AM</option>
+          <option value="09:00-11:00">9–11 AM</option>
+          <option value="16:00-18:00">4–6 PM</option>
+        </select>
+      </label>
+      <label>Approx. quantity (bags)<input name="quantity" type="number" min="1" max="50" value="1"></label>
+      <button type="submit">Schedule pickup</button>
+      <p class="form-msg" id="pickup-msg" role="status"></p>
+    </form>
+    <h3>Your scheduled pickups</h3>
+    <ul id="pickup-list" class="item-list"><li class="muted">None yet.</li></ul>
+  </section>
+
+  <!-- Bin map -->
+  <section id="bins" class="card">
+    <h2>🗺️ Nearby Bins <span class="muted">(sample data around Bijnor, UP)</span></h2>
+    <div class="filter-row">
+      <label>Filter by type
+        <select id="bin-filter">
+          <option value="all">All types</option>
+          <option value="wet">Wet</option>
+          <option value="dry">Dry</option>
+          <option value="hazardous">Hazardous</option>
+          <option value="e-waste">E-waste</option>
+          <option value="general">General</option>
+        </select>
+      </label>
+    </div>
+    <div id="map" aria-label="Map of sample waste bins around Bijnor"></div>
+    <p class="muted" id="map-fallback" hidden>Map tiles could not be loaded — showing the bin list below instead.</p>
+    <ul id="bin-list" class="item-list"></ul>
+  </section>
+
+  <!-- Segregation guide -->
+  <section id="guide" class="card">
+    <h2>🗂️ Waste Segregation Guide</h2>
+    <div class="lang-toggle" role="group" aria-label="Guide language">
+      <button type="button" id="lang-en" class="active">English</button>
+      <button type="button" id="lang-hi">हिन्दी</button>
+    </div>
+    <div id="guide-cards" class="guide-grid"></div>
+
+    <h3>🧠 Segregation Quiz <span class="muted">(+5 points per correct answer, once per question)</span></h3>
+    <div id="quiz"></div>
+    <p class="form-msg" id="quiz-msg" role="status"></p>
+  </section>
+
+  <!-- Complaint -->
+  <section id="complaint" class="card">
+    <h2>📣 Report a Problem</h2>
+    <p class="muted">Earn <strong>+10 points</strong> per report. Saved locally; also POSTed to <code>/api/complaint</code> for validation when deployed.</p>
+    <form id="complaint-form" novalidate>
+      <label>Your name<input name="name" autocomplete="name" placeholder="Optional"></label>
+      <label>Category *
+        <select name="category" required>
+          <option value="">— select —</option>
+          <option value="overflowing-bin">Overflowing bin</option>
+          <option value="missed-pickup">Missed pickup</option>
+          <option value="illegal-dumping">Illegal dumping</option>
+          <option value="littering">Littering / open waste</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label>Location *<input name="location" required placeholder="Street / landmark, Bijnor"></label>
+      <label>Description *<textarea name="description" required rows="3" minlength="10" placeholder="What is the problem? (at least 10 characters)"></textarea></label>
+      <button type="submit">Submit report</button>
+      <p class="form-msg" id="complaint-msg" role="status"></p>
+    </form>
+    <h3>Your reports</h3>
+    <ul id="complaint-list" class="item-list"><li class="muted">None yet.</li></ul>
+  </section>
+
+  <!-- Rewards -->
+  <section id="rewards" class="card">
+    <h2>🏆 Rewards &amp; Levels</h2>
+    <ul class="item-list">
+      <li>🚛 Schedule a pickup — <strong>+20 points</strong></li>
+      <li>📣 Report a problem — <strong>+10 points</strong></li>
+      <li>🧠 Quiz correct answer — <strong>+5 points</strong> each</li>
+    </ul>
+    <div id="levels-list"></div>
+    <button type="button" id="reset-data" class="danger">Reset my local demo data</button>
+  </section>
+</main>
+
+<footer>
+  <p>Built as a portfolio/demo project. Sample bin data · localStorage persistence · serverless validation echo only — not connected to any municipality.</p>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
