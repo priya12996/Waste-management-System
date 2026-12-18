@@ -58,3 +58,8 @@ button.danger{background:#fff;color:var(--danger);border:1px solid var(--danger)
 .level-row.current{border-color:var(--green);background:#e8f5e9;font-weight:700}
 footer{text-align:center;color:var(--muted);padding:1.5rem 1rem;font-size:.9rem}
 @media(max-width:560px){#map{height:300px}form{grid-template-columns:1fr}}
+
+.cancel-btn{margin-left:.4rem;padding:.15rem .6rem;font-size:.82rem;border:1px solid var(--border);border-radius:999px;background:#fff;cursor:pointer}
+.cancel-btn:hover{border-color:var(--danger);color:var(--danger)}
+.check-label{display:inline-flex;gap:.35rem;align-items:center;margin:0 .6rem}
+#locate-btn{padding:.35rem .8rem;border-radius:999px;cursor:pointer}

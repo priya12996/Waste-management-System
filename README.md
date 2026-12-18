@@ -6,8 +6,8 @@ A civic waste-management **demo web app** for Bijnor, UP — pickup scheduling, 
 
 ## Features
 
-- **🚛 Pickup scheduling** — name, 10-digit Indian mobile, address, waste type (wet / dry / hazardous / e-waste / bulk), date (not in the past), time slot, quantity. Saved to `localStorage` and POSTed to `/api/pickup` for server-side validation, with a graceful, clearly-labelled offline/demo fallback if the API is unreachable.
-- **🗺️ Bin map** — Leaflet + OpenStreetMap tiles with 8 sample bins around Bijnor (types: wet/dry/hazardous/e-waste/general; status: empty/half/full), type filter, and an always-visible list that serves as fallback if tiles fail to load.
+- **🚛 Pickup scheduling** — name, 10-digit Indian mobile, address, waste type (wet / dry / hazardous / e-waste / bulk), date (not in the past), time slot, quantity. Saved to `localStorage` and POSTed to `/api/pickup` for server-side validation, with a graceful, clearly-labelled offline/demo fallback if the API is unreachable. Exact duplicate pickups/reports are rejected (no points farming), client validation matches the server (quantity 1–50, real calendar date within 90 days), and a scheduled pickup/report can be cancelled/withdrawn with its points rolled back.
+- **🗺️ Bin map** — Leaflet + OpenStreetMap tiles with 8 sample bins around Bijnor (types: wet/dry/hazardous/e-waste/general; status: empty/half/full), type filter, hide-full toggle, nearest-first distance sorting (from Bijnor town centre by default, or optionally from the visitor's own location — used only in-tab, never sent anywhere), and an always-visible list that serves as fallback if tiles fail to load.
 - **🗂️ Segregation guide (Hindi/English toggle)** — wet, dry, hazardous and e-waste cards with examples and tips in both languages.
 - **🧠 Segregation quiz** — 5 bilingual questions; +5 points per correct answer (once per question), best score tracked.
 - **📣 Complaint / report form** — category, location, description; `localStorage` + POST to `/api/complaint` validation echo, same offline fallback.

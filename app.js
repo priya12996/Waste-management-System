@@ -88,7 +88,7 @@ function load(key, fallback) {
 }
 function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ } }
 function getPoints() { return load(KEYS.points, 0) || 0; }
-function addPoints(n) { save(KEYS.points, getPoints() + n); renderDashboard(); renderLevels(); }
+function addPoints(n) { save(KEYS.points, Math.max(0, getPoints() + n)); renderDashboard(); renderLevels(); }
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -100,6 +100,49 @@ function levelFor(points) {
     if (points >= LEVELS[i].min) { cur = LEVELS[i]; next = LEVELS[i + 1] || null; }
   }
   return { current: cur, next: next };
+}
+
+/* ---------- distance / nearest-bin helpers ---------- */
+var BIJNOR_CENTRE = { lat: 29.3724, lng: 78.1358 };
+var userLoc = null;   // {lat,lng} once the user shares location; null = town centre
+function haversineKm(aLat, aLng, bLat, bLng) {
+  var R = 6371, dLat = (bLat - aLat) * Math.PI / 180, dLng = (bLng - aLng) * Math.PI / 180;
+  var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(aLat * Math.PI / 180) * Math.cos(bLat * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+function fmtDist(km) { return km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(1) + " km"; }
+/* Bins of `filter` type, nearest first from `from` (default Bijnor centre).
+   Full bins sink below equally-near available ones only via the hide-full
+   toggle in the UI; ordering itself stays purely by distance. */
+function binsByDistance(filter, hideFull, from) {
+  var origin = from || userLoc || BIJNOR_CENTRE;
+  return BINS.filter(function (b) {
+    return (filter === "all" || b.type === filter) && (!hideFull || b.status !== "full");
+  }).map(function (b) {
+    return Object.assign({}, b, { distKm: haversineKm(origin.lat, origin.lng, b.lat, b.lng) });
+  }).sort(function (x, y) { return x.distKm - y.distKm; });
+}
+function normText(t) { return String(t || "").trim().toLowerCase().replace(/\s+/g, " "); }
+function normPhone(t) {
+  var digits = String(t || "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.indexOf("91") === 0) digits = digits.slice(2);
+  if (digits.length === 11 && digits.charAt(0) === "0") digits = digits.slice(1);
+  return digits;
+}
+function isDuplicatePickup(list, d) {
+  var phone = normPhone(d.phone);
+  return list.some(function (p) {
+    return normPhone(p.phone) === phone &&
+      p.wasteType === d.wasteType && p.date === d.date && p.timeSlot === d.timeSlot;
+  });
+}
+function isDuplicateComplaint(list, d) {
+  return list.some(function (c) {
+    return c.category === d.category && normText(c.location) === normText(d.location) &&
+      normText(c.description) === normText(d.description);
+  });
 }
 
 /* ---------- dashboard / levels ---------- */
@@ -155,15 +198,19 @@ function postJSON(url, payload) {
 }
 
 /* ---------- pickup ---------- */
+var LIST_RENDER_CAP = 20;
 function renderPickups() {
   var list = load(KEYS.pickups, []), el = document.getElementById("pickup-list");
   if (!list.length) { el.innerHTML = '<li class="muted">None yet.</li>'; return; }
-  el.innerHTML = list.slice().reverse().map(function (p) {
+  var shown = list.slice().reverse().slice(0, LIST_RENDER_CAP);
+  el.innerHTML = shown.map(function (p) {
     return "<li><span class=\"badge " + esc(p.wasteType) + '">' + esc(TYPE_LABEL[p.wasteType] || p.wasteType) +
       "</span> <strong>" + esc(p.date) + "</strong> · " + esc(p.timeSlot) + " · " + esc(p.quantity || 1) +
       " bag(s)<br>" + esc(p.address) + ' <span class="muted">(' + esc(p.id) + ", " +
-      (p.serverValidated ? "server-validated ✓" : "saved locally (demo/offline)") + ")</span></li>";
-  }).join("");
+      (p.serverValidated ? "server-validated ✓" : "saved locally (demo/offline)") + ')</span> ' +
+      '<button type="button" class="cancel-btn" data-cancel-pickup="' + esc(p.id) + '">Cancel pickup</button></li>';
+  }).join("") + (list.length > LIST_RENDER_CAP
+    ? '<li class="muted">Showing latest ' + LIST_RENDER_CAP + ' of ' + list.length + ' pickups.</li>' : "");
 }
 
 function validatePickupClient(d) {
@@ -177,8 +224,15 @@ function validatePickupClient(d) {
   if (!d.date) errors.push("Pick a date.");
   else {
     var today = new Date(); today.setHours(0, 0, 0, 0);
-    if (new Date(d.date + "T00:00:00") < today) errors.push("Date cannot be in the past.");
+    var parts = String(d.date).split("-").map(Number);
+    var when = new Date(parts[0], parts[1] - 1, parts[2]);
+    if (parts.length !== 3 || when.getFullYear() !== parts[0] || when.getMonth() !== parts[1] - 1 || when.getDate() !== parts[2])
+      errors.push("Pick a valid calendar date.");
+    else if (when < today) errors.push("Date cannot be in the past.");
+    else if (when - today > 90 * 86400000) errors.push("Date must be within the next 90 days.");
   }
+  var q = Number(d.quantity);
+  if (!Number.isInteger(q) || q < 1 || q > 50) errors.push("Quantity must be a whole number of bags between 1 and 50.");
   if (["07:00-09:00", "09:00-11:00", "16:00-18:00"].indexOf(d.timeSlot) === -1) errors.push("Select a time slot.");
   return errors;
 }
@@ -190,10 +244,15 @@ function onPickupSubmit(ev) {
     name: form.name.value.trim(), phone: form.phone.value.trim(),
     address: form.address.value.trim(), wasteType: form.wasteType.value,
     date: form.date.value, timeSlot: form.timeSlot.value,
-    quantity: Number(form.quantity.value) || 1
+    quantity: form.quantity.value === "" ? 1 : Number(form.quantity.value)
   };
   var errors = validatePickupClient(d);
   if (errors.length) { msg.className = "form-msg err"; msg.textContent = errors.join(" "); return; }
+  if (isDuplicatePickup(load(KEYS.pickups, []), d)) {
+    msg.className = "form-msg err";
+    msg.textContent = "⚠️ You already scheduled this exact pickup (same phone, waste type, date & slot) — no duplicate created and no extra points. Change the date/slot, or cancel the earlier one below first.";
+    return;
+  }
 
   var record = Object.assign({}, d, {
     id: "PKP-" + Date.now().toString(36).toUpperCase(),
@@ -231,11 +290,14 @@ function finishPickup(record, form, msg, text) {
 function renderComplaints() {
   var list = load(KEYS.complaints, []), el = document.getElementById("complaint-list");
   if (!list.length) { el.innerHTML = '<li class="muted">None yet.</li>'; return; }
-  el.innerHTML = list.slice().reverse().map(function (c) {
+  var shown = list.slice().reverse().slice(0, LIST_RENDER_CAP);
+  el.innerHTML = shown.map(function (c) {
     return "<li><strong>" + esc(c.category.replace(/-/g, " ")) + "</strong> · " + esc(c.location) +
       "<br>" + esc(c.description) + ' <span class="muted">(' + esc(c.id) + ", " +
-      (c.serverValidated ? "server-validated ✓" : "saved locally (demo/offline)") + ")</span></li>";
-  }).join("");
+      (c.serverValidated ? "server-validated ✓" : "saved locally (demo/offline)") + ')</span> ' +
+      '<button type="button" class="cancel-btn" data-cancel-complaint="' + esc(c.id) + '">Withdraw report</button></li>';
+  }).join("") + (list.length > LIST_RENDER_CAP
+    ? '<li class="muted">Showing latest ' + LIST_RENDER_CAP + ' of ' + list.length + ' reports.</li>' : "");
 }
 function onComplaintSubmit(ev) {
   ev.preventDefault();
@@ -252,6 +314,11 @@ function onComplaintSubmit(ev) {
   if (d.description.length < 10) errors.push("Description must be at least 10 characters.");
   if (d.description.length > 1000) errors.push("Description must be at most 1000 characters.");
   if (errors.length) { msg.className = "form-msg err"; msg.textContent = errors.join(" "); return; }
+  if (isDuplicateComplaint(load(KEYS.complaints, []), d)) {
+    msg.className = "form-msg err";
+    msg.textContent = "⚠️ This exact report is already filed — no duplicate created and no extra points. Edit the description if this is a new occurrence.";
+    return;
+  }
 
   var record = Object.assign({}, d, {
     id: "CMP-" + Date.now().toString(36).toUpperCase(),
@@ -286,23 +353,31 @@ function finishComplaint(record, form, msg, text) {
 
 /* ---------- bin map + list ---------- */
 var map = null, markers = [];
-function renderBinList(filter) {
-  var bins = BINS.filter(function (b) { return filter === "all" || b.type === filter; });
-  document.getElementById("bin-list").innerHTML = bins.length ? bins.map(function (b) {
-    return "<li><span class=\"badge " + b.type + '">' + TYPE_LABEL[b.type] + '</span> <strong>' +
+function currentBinFilter() {
+  var sel = document.getElementById("bin-filter"), hide = document.getElementById("hide-full");
+  return { type: sel ? sel.value : "all", hideFull: !!(hide && hide.checked) };
+}
+function renderBinList(filter, hideFull) {
+  if (filter === undefined) { var f = currentBinFilter(); filter = f.type; hideFull = f.hideFull; }
+  var bins = binsByDistance(filter, hideFull);
+  var fromLabel = userLoc ? "from your location" : "from Bijnor town centre";
+  document.getElementById("bin-list").innerHTML = bins.length ? bins.map(function (b, i) {
+    return "<li>" + (i === 0 ? "📍 <strong>Nearest:</strong> " : "") +
+      "<span class=\"badge " + b.type + '">' + TYPE_LABEL[b.type] + '</span> <strong>' +
       esc(b.name) + '</strong> <span class="badge status-' + b.status + '">' + STATUS_LABEL[b.status] +
-      '</span> <span class="muted">' + b.id + " · " + b.lat.toFixed(4) + ", " + b.lng.toFixed(4) + "</span></li>";
-  }).join("") : '<li class="muted">No sample bins of this type.</li>';
+      '</span> <span class="muted">' + b.id + " · " + fmtDist(b.distKm) + " " + fromLabel + "</span></li>";
+  }).join("") : '<li class="muted">No sample bins match — try another type or untick “hide full bins”.</li>';
   return bins;
 }
-function renderMarkers(filter) {
+function renderMarkers(filter, hideFull) {
+  if (filter === undefined) { var f = currentBinFilter(); filter = f.type; hideFull = f.hideFull; }
   if (!map || !window.L) return;
   markers.forEach(function (m) { map.removeLayer(m); });
   markers = [];
-  BINS.filter(function (b) { return filter === "all" || b.type === filter; }).forEach(function (b) {
+  binsByDistance(filter, hideFull).forEach(function (b) {
     var m = window.L.marker([b.lat, b.lng]).addTo(map)
       .bindPopup("<strong>" + esc(b.name) + "</strong><br>Type: " + TYPE_LABEL[b.type] +
-        "<br>Status: " + STATUS_LABEL[b.status] + "<br><em>Sample/demo bin</em>");
+        "<br>Status: " + STATUS_LABEL[b.status] + "<br>Distance: " + fmtDist(b.distKm) + "<br><em>Sample/demo bin</em>");
     markers.push(m);
   });
 }
@@ -372,21 +447,61 @@ function answerQuiz(qi, picked) {
 }
 
 /* ---------- init ---------- */
-document.addEventListener("DOMContentLoaded", function () {
+if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () {
   var dateInput = document.querySelector('#pickup-form input[name="date"]');
   if (dateInput) dateInput.min = new Date().toISOString().slice(0, 10);
   document.getElementById("pickup-form").addEventListener("submit", onPickupSubmit);
   document.getElementById("complaint-form").addEventListener("submit", onComplaintSubmit);
-  document.getElementById("bin-filter").addEventListener("change", function (ev) {
-    renderBinList(ev.target.value); renderMarkers(ev.target.value);
+  document.getElementById("bin-filter").addEventListener("change", function () {
+    renderBinList(); renderMarkers();
+  });
+  var hideFullEl = document.getElementById("hide-full");
+  if (hideFullEl) hideFullEl.addEventListener("change", function () { renderBinList(); renderMarkers(); });
+  var locateBtn = document.getElementById("locate-btn"), locateMsg = document.getElementById("locate-msg");
+  if (locateBtn) locateBtn.addEventListener("click", function () {
+    if (!navigator.geolocation) {
+      locateMsg.textContent = "Location is not available in this browser — distances stay from Bijnor town centre.";
+      return;
+    }
+    locateBtn.disabled = true; locateMsg.textContent = "Finding your location…";
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      userLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      locateBtn.disabled = false;
+      locateMsg.textContent = "📍 Sorted nearest-first from your location (used only in this tab, never sent anywhere).";
+      renderBinList(); renderMarkers();
+      if (map && window.L) map.setView([userLoc.lat, userLoc.lng], 14);
+    }, function () {
+      locateBtn.disabled = false;
+      locateMsg.textContent = "Location permission denied/unavailable — distances stay from Bijnor town centre. The list below still works.";
+    }, { timeout: 10000, maximumAge: 300000 });
+  });
+  document.addEventListener("click", function (ev) {
+    var pk = ev.target.closest ? ev.target.closest("[data-cancel-pickup]") : null;
+    var cm = ev.target.closest ? ev.target.closest("[data-cancel-complaint]") : null;
+    if (pk) {
+      var list = load(KEYS.pickups, []).filter(function (x) { return x.id !== pk.dataset.cancelPickup; });
+      save(KEYS.pickups, list); addPoints(-POINTS.pickup); renderPickups(); renderDashboard();
+      var m = document.getElementById("pickup-msg");
+      m.className = "form-msg"; m.textContent = "Pickup cancelled (−20 points). You can schedule a new one anytime.";
+    }
+    if (cm) {
+      var clist = load(KEYS.complaints, []).filter(function (x) { return x.id !== cm.dataset.cancelComplaint; });
+      save(KEYS.complaints, clist); addPoints(-POINTS.complaint); renderComplaints(); renderDashboard();
+      var cmMsg = document.getElementById("complaint-msg");
+      cmMsg.className = "form-msg"; cmMsg.textContent = "Report withdrawn (−10 points).";
+    }
   });
   document.getElementById("lang-en").addEventListener("click", function () { currentLang = "en"; save(KEYS.lang, "en"); renderGuide(); });
   document.getElementById("lang-hi").addEventListener("click", function () { currentLang = "hi"; save(KEYS.lang, "hi"); renderGuide(); });
   document.getElementById("reset-data").addEventListener("click", function () {
     Object.keys(KEYS).forEach(function (k) { try { localStorage.removeItem(KEYS[k]); } catch (e) {} });
-    currentLang = "en";
-    renderDashboard(); renderLevels(); renderPickups(); renderComplaints(); renderGuide();
+    currentLang = "en"; userLoc = null;
+    renderDashboard(); renderBinList(); renderMarkers(); renderLevels(); renderPickups(); renderComplaints(); renderGuide();
   });
   renderDashboard(); renderLevels(); renderPickups(); renderComplaints();
-  renderBinList("all"); initMap(); renderGuide();
+  renderBinList(); initMap(); renderGuide();
 });
+
+if (typeof module !== "undefined" && module.exports)
+  module.exports = { haversineKm, fmtDist, binsByDistance, isDuplicatePickup,
+    isDuplicateComplaint, validatePickupClient, BINS, BIJNOR_CENTRE };
