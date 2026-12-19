@@ -1,10 +1,12 @@
 "use strict";
 /**
  * POST /api/complaint — Vercel serverless function.
- * Validates a waste complaint/report and echoes it back with a generated id.
- * DEMO ONLY: nothing is stored server-side and no municipal system is contacted.
- * The frontend persists the record in localStorage.
+ * Validates a waste complaint/report and, when DATABASE_URL is configured,
+ * saves it to Postgres (see api/_db.js). Without a database nothing is
+ * stored server-side and the response says so (stored:false); the frontend
+ * then keeps the record in localStorage only. No municipal system is contacted.
  */
+var db = require("./_db");
 
 var CATEGORIES = ["overflowing-bin", "missed-pickup", "illegal-dumping", "littering", "other"];
 
@@ -36,7 +38,7 @@ function rateLimited(req) {
   return false;
 }
 
-function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ ok: false, errors: ["Method not allowed — use POST"] });
@@ -54,18 +56,36 @@ function handler(req, res) {
   var errors = validateComplaint(body);
   if (errors.length) return res.status(400).json({ ok: false, errors: errors });
 
-  return res.status(201).json({
+  var complaint = {
+    name: typeof body.name === "string" ? body.name.trim() : "",
+    category: body.category,
+    location: body.location.trim(),
+    description: body.description.trim()
+  };
+  var norm = function (t) { return t.toLowerCase().replace(/\s+/g, " "); };
+  var dedupeKey = "complaint:" + complaint.category + "|" +
+    norm(complaint.location) + "|" + norm(complaint.description);
+  var saved;
+  try {
+    saved = await db.saveRequest("complaint",
+      "CMP-" + Date.now().toString(36).toUpperCase(), complaint, dedupeKey);
+  } catch (e) {
+    return res.status(503).json({ ok: false, stored: false,
+      errors: ["Database is configured but unreachable right now — your report was not saved on the server. Please retry."] });
+  }
+  return res.status(saved.duplicate ? 200 : 201).json({
     ok: true,
-    demo: true,
-    stored: false,
-    id: "CMP-" + Date.now().toString(36).toUpperCase(),
-    message: "Complaint validated (demo echo — not stored server-side, no municipality contacted).",
-    complaint: {
-      name: typeof body.name === "string" ? body.name.trim() : "",
-      category: body.category,
-      location: body.location.trim(),
-      description: body.description.trim()
-    }
+    demo: !saved.stored,
+    stored: saved.stored,
+    storage: saved.storage,
+    duplicate: saved.duplicate,
+    id: saved.id,
+    message: saved.duplicate
+      ? "This exact report is already saved in the database — no duplicate created."
+      : saved.stored
+        ? "Report saved to the database. No municipal system is connected yet."
+        : "Report validated. No database is connected yet, so it is saved only in your browser (sample/demo mode).",
+    complaint: complaint
   });
 }
 

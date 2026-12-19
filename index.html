@@ -12,7 +12,7 @@
 <header class="hero">
   <h1>♻️ Waste Management System</h1>
   <p class="tagline">Cleaner Bijnor, one pickup at a time · <span lang="hi">स्वच्छ बिजनौर, हर पिकअप के साथ</span></p>
-  <p class="demo-banner"><strong>Demo app:</strong> bin locations are sample data around Bijnor, UP. Pickups &amp; complaints are saved in your browser (localStorage) and echoed by a validation API — no municipal system is connected and nothing is stored on a server.</p>
+  <p class="demo-banner" id="storage-banner"><strong>Sample data:</strong> bin locations are sample data around Bijnor, UP. Pickup &amp; complaint requests are saved to the database when one is connected on the server; until then they are saved only in your browser (localStorage). No municipal system is connected yet.</p>
 </header>
 
 <nav class="tabs" aria-label="Sections">
@@ -45,7 +45,7 @@
   <!-- Pickup -->
   <section id="pickup" class="card">
     <h2>🚛 Schedule a Pickup</h2>
-    <p class="muted">Earn <strong>+20 points</strong> per scheduled pickup. Saved locally; the form also POSTs to <code>/api/pickup</code> for server-side validation when deployed (graceful offline fallback).</p>
+    <p class="muted">Earn <strong>+20 points</strong> per scheduled pickup. The form POSTs to <code>/api/pickup</code>: with a database connected the request is saved on the server, otherwise it is kept in this browser only and labelled as such (graceful offline fallback).</p>
     <form id="pickup-form" novalidate>
       <label>Your name *<input name="name" required maxlength="80" autocomplete="name" placeholder="e.g. Priya Bharti"></label>
       <label>Phone (10-digit mobile) *<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="9876543210"></label>
@@ -117,7 +117,7 @@
   <!-- Complaint -->
   <section id="complaint" class="card">
     <h2>📣 Report a Problem</h2>
-    <p class="muted">Earn <strong>+10 points</strong> per report. Saved locally; also POSTed to <code>/api/complaint</code> for validation when deployed.</p>
+    <p class="muted">Earn <strong>+10 points</strong> per report. POSTed to <code>/api/complaint</code> and saved to the database when one is connected; otherwise kept in this browser only.</p>
     <form id="complaint-form" novalidate>
       <label>Your name<input name="name" autocomplete="name" placeholder="Optional"></label>
       <label>Category *
@@ -153,7 +153,7 @@
 </main>
 
 <footer>
-  <p>Built as a portfolio/demo project. Sample bin data · localStorage persistence · serverless validation echo only — not connected to any municipality.</p>
+  <p>Sample bin data · pickup/complaint requests saved to Postgres when <code>DATABASE_URL</code> is configured, otherwise in your browser only · not connected to any municipality yet.</p>
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

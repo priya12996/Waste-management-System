@@ -1,7 +1,11 @@
 "use strict";
-/* Waste Management System — demo civic app.
-   Persistence: localStorage only. /api/* endpoints validate + echo; they store nothing.
-   Bin locations below are SAMPLE data around Bijnor, UP — not real municipal bins. */
+/* Waste Management System — civic app for Bijnor.
+   Persistence: pickup/complaint requests are saved to Postgres by the
+   /api/* endpoints when DATABASE_URL is configured on the server, and are
+   always mirrored in localStorage for this browser's dashboard. Without a
+   database the API says stored:false and records live in localStorage only,
+   labelled as sample/demo mode. Bin locations below are SAMPLE data around
+   Bijnor, UP — not real municipal bins. */
 
 var KEYS = {
   pickups: "wms_pickups",
@@ -207,7 +211,7 @@ function renderPickups() {
     return "<li><span class=\"badge " + esc(p.wasteType) + '">' + esc(TYPE_LABEL[p.wasteType] || p.wasteType) +
       "</span> <strong>" + esc(p.date) + "</strong> · " + esc(p.timeSlot) + " · " + esc(p.quantity || 1) +
       " bag(s)<br>" + esc(p.address) + ' <span class="muted">(' + esc(p.id) + ", " +
-      (p.serverValidated ? "server-validated ✓" : "saved locally (demo/offline)") + ')</span> ' +
+      (p.serverStored ? "saved to database ✓" : p.serverValidated ? "saved in this browser only (no database connected)" : "saved locally (offline)") + ')</span> ' +
       '<button type="button" class="cancel-btn" data-cancel-pickup="' + esc(p.id) + '">Cancel pickup</button></li>';
   }).join("") + (list.length > LIST_RENDER_CAP
     ? '<li class="muted">Showing latest ' + LIST_RENDER_CAP + ' of ' + list.length + ' pickups.</li>' : "");
@@ -264,9 +268,16 @@ function onPickupSubmit(ev) {
 
   postJSON("/api/pickup", d).then(function (body) {
     record.serverValidated = true;
+    record.serverStored = Boolean(body && body.stored);
     if (body && body.id) record.id = body.id;
-    finishPickup(record, form, msg,
-      "✅ Pickup scheduled & validated by server (demo echo, id " + record.id + "). +20 points!");
+    if (body && body.duplicate) {
+      msg.className = "form-msg err";
+      msg.textContent = "⚠️ This exact pickup is already saved in the database (id " + record.id + ") — no duplicate created and no extra points.";
+      return;
+    }
+    finishPickup(record, form, msg, record.serverStored
+      ? "✅ Pickup saved to the database (id " + record.id + "). +20 points!"
+      : "✅ Pickup saved in this browser only — no database is connected yet (sample/demo mode, id " + record.id + "). +20 points!");
   }).catch(function (err) {
     if (err && err.serverErrors) {
       msg.className = "form-msg err";
@@ -275,7 +286,7 @@ function onPickupSubmit(ev) {
       return;
     }
     finishPickup(record, form, msg,
-      "✅ Pickup saved locally (demo/offline mode — API not reachable). +20 points!");
+      "✅ Pickup saved in this browser only (offline — API not reachable, not saved on a server). +20 points!");
   }).then(function () { if (btn) btn.disabled = false; });
 }
 function finishPickup(record, form, msg, text) {
@@ -294,7 +305,7 @@ function renderComplaints() {
   el.innerHTML = shown.map(function (c) {
     return "<li><strong>" + esc(c.category.replace(/-/g, " ")) + "</strong> · " + esc(c.location) +
       "<br>" + esc(c.description) + ' <span class="muted">(' + esc(c.id) + ", " +
-      (c.serverValidated ? "server-validated ✓" : "saved locally (demo/offline)") + ')</span> ' +
+      (c.serverStored ? "saved to database ✓" : c.serverValidated ? "saved in this browser only (no database connected)" : "saved locally (offline)") + ')</span> ' +
       '<button type="button" class="cancel-btn" data-cancel-complaint="' + esc(c.id) + '">Withdraw report</button></li>';
   }).join("") + (list.length > LIST_RENDER_CAP
     ? '<li class="muted">Showing latest ' + LIST_RENDER_CAP + ' of ' + list.length + ' reports.</li>' : "");
@@ -329,9 +340,16 @@ function onComplaintSubmit(ev) {
   if (btn) btn.disabled = true;
   postJSON("/api/complaint", d).then(function (body) {
     record.serverValidated = true;
+    record.serverStored = Boolean(body && body.stored);
     if (body && body.id) record.id = body.id;
-    finishComplaint(record, form, msg,
-      "✅ Report submitted & validated by server (demo echo, id " + record.id + "). +10 points!");
+    if (body && body.duplicate) {
+      msg.className = "form-msg err";
+      msg.textContent = "⚠️ This exact report is already saved in the database (id " + record.id + ") — no duplicate created and no extra points.";
+      return;
+    }
+    finishComplaint(record, form, msg, record.serverStored
+      ? "✅ Report saved to the database (id " + record.id + "). +10 points!"
+      : "✅ Report saved in this browser only — no database is connected yet (sample/demo mode, id " + record.id + "). +10 points!");
   }).catch(function (err) {
     if (err && err.serverErrors) {
       msg.className = "form-msg err";
@@ -340,7 +358,7 @@ function onComplaintSubmit(ev) {
       return;
     }
     finishComplaint(record, form, msg,
-      "✅ Report saved locally (demo/offline mode — API not reachable). +10 points!");
+      "✅ Report saved in this browser only (offline — API not reachable, not saved on a server). +10 points!");
   }).then(function () { if (btn) btn.disabled = false; });
 }
 function finishComplaint(record, form, msg, text) {
@@ -446,6 +464,19 @@ function answerQuiz(qi, picked) {
   renderQuiz(); renderDashboard();
 }
 
+/* ---------- storage status banner ---------- */
+function refreshStorageBanner() {
+  var banner = document.getElementById("storage-banner");
+  if (!banner || !window.fetch) return;
+  fetch("/api/health").then(function (r) { return r.json(); }).then(function (h) {
+    if (h && h.databaseConnected) {
+      banner.innerHTML = "<strong>Sample bins:</strong> bin locations are sample data around Bijnor, UP. " +
+        "Pickup &amp; complaint requests are <strong>saved to the database</strong> and mirrored in your browser. " +
+        "No municipal collection service is connected yet.";
+    }
+  }).catch(function () { /* keep the honest default banner */ });
+}
+
 /* ---------- init ---------- */
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () {
   var dateInput = document.querySelector('#pickup-form input[name="date"]');
@@ -499,7 +530,7 @@ if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded
     renderDashboard(); renderBinList(); renderMarkers(); renderLevels(); renderPickups(); renderComplaints(); renderGuide();
   });
   renderDashboard(); renderLevels(); renderPickups(); renderComplaints();
-  renderBinList(); initMap(); renderGuide();
+  renderBinList(); initMap(); renderGuide(); refreshStorageBanner();
 });
 
 if (typeof module !== "undefined" && module.exports)
